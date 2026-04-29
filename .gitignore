@@ -167,3 +167,5 @@ cython_debug/
 
 .env.local
 .env.test
+
+main.k8s.yaml
