@@ -1,0 +1,17 @@
+substitutions:
+  _ZONE: europe-west1-d
+timeout: 600s
+steps:
+  - id: 'Deploy to K8s'
+    name: "gcr.io/cloud-builders/kubectl"
+    args: [
+      'apply',
+      '-f',
+      'infra/k8s/k8s-manifest/**'
+    ]
+    env:
+      - 'CLOUDSDK_CONTAINER_CLUSTER=beenition-cluster'
+      - 'CLOUDSDK_COMPUTE_ZONE=$_ZONE'
+
+
+logsBucket: 'gs://beenition/cloudbuild/logs'

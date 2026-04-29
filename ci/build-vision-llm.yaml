@@ -1,0 +1,22 @@
+substitutions:
+  _ZONE: europe-west1-d
+timeout: 600s
+steps:
+  - id: 'Pull Vision LLM docker image'
+    waitFor: ['-']
+    name: 'docker'
+    args: ['pull', 'europe-west1-docker.pkg.dev/beenition/beenition/vision-llm:latest']
+
+
+  - id: 'Build and Push LLM'
+    waitFor: ['-']
+    name: 'docker'
+    args: [
+        'build',
+        '-t', 'europe-west1-docker.pkg.dev/beenition/beenition/vision-llm:$BRANCH_NAME',
+        '-t', 'europe-west1-docker.pkg.dev/beenition/beenition/vision-llm:$COMMIT_SHA',
+        '-t', 'europe-west1-docker.pkg.dev/beenition/beenition/vision-llm:latest',
+        'src/service/llm/vision/',
+        '--push'
+        ]
+logsBucket: 'gs://beenition/cloudbuild/logs'

@@ -1,0 +1,87 @@
+substitutions:
+  _ZONE: europe-west1-d
+timeout: 600s
+steps:
+  - id: 'Pull main docker image'
+    waitFor: ['-']
+    name: 'docker'
+    args: ['pull', 'europe-west1-docker.pkg.dev/beenition/beenition/main:latest']
+  - id: 'Build main docker image'
+    waitFor:
+      - 'Pull main docker image'
+    name: 'docker'
+    args: [
+      'build',
+      '--cache-from', 'europe-west1-docker.pkg.dev/beenition/beenition/main:$BRANCH_NAME',
+      '-t', 'europe-west1-docker.pkg.dev/beenition/beenition/main:$BRANCH_NAME',
+      '-t', 'europe-west1-docker.pkg.dev/beenition/beenition/main:$COMMIT_SHA',
+      '-t', 'europe-west1-docker.pkg.dev/beenition/beenition/main:latest',
+      '-f', 'Dockerfile',
+      '.'
+    ]
+  - id: 'Run tests'
+    waitFor:
+      - 'Build main docker image'
+    name: 'docker'
+    env: ['MODE=prod']
+    args: [
+      'compose',
+      '-f', './ci/docker-compose.yml',
+      'up',
+      '--abort-on-container-exit',
+      'run-tests'
+    ]
+
+  - id: 'Run type and Style Check'
+    waitFor:
+      - 'Build main docker image'
+    name: 'docker'
+    args: [
+      'compose',
+      '-f', './ci/docker-compose.yml',
+      'up',
+      '--abort-on-container-exit',
+      'run-type-and-style'
+    ]
+
+
+  - id: 'Build portal'
+    waitFor: ['-']
+    name: 'docker'
+    args: [
+      'build',
+      '-t', 'europe-west1-docker.pkg.dev/beenition/beenition/portal:$BRANCH_NAME',
+      '-t', 'europe-west1-docker.pkg.dev/beenition/beenition/portal:$COMMIT_SHA',
+      '-t', 'europe-west1-docker.pkg.dev/beenition/beenition/portal:latest',
+      '-f', 'src/service/portal/Dockerfile',
+      'src/service/portal/'
+    ]
+    env:
+      - 'MODE=prod'
+  - id: 'Push main'
+    waitFor:
+      - 'Run tests'
+      - 'Run type and Style Check'
+      - 'Build portal'
+    name: 'docker'
+    args: [
+      'push',
+      'europe-west1-docker.pkg.dev/beenition/beenition/main',
+      '--all-tags'
+    ]
+
+  - id: 'Push portal'
+    waitFor:
+      - 'Run tests'
+      - 'Run type and Style Check'
+      - 'Build portal'
+    name: 'docker'
+    args: [
+      'push',
+      'europe-west1-docker.pkg.dev/beenition/beenition/portal',
+      '--all-tags'
+    ]
+
+
+logsBucket: 'gs://beenition/cloudbuild/logs'
+

@@ -1,0 +1,758 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: main-prod
+  namespace: main-prod
+spec: {}
+---
+apiVersion: networking.gke.io/v1
+kind: ManagedCertificate
+metadata:
+  name: main-prod-managed-cert-c8267f1e
+  namespace: main-prod
+spec:
+  domains:
+    - beenition.com
+    - api.beenition.com
+---
+apiVersion: networking.gke.io/v1beta1
+kind: FrontendConfig
+metadata:
+  name: main-prod-frontend-config-c839c518
+  namespace: main-prod
+spec:
+  redirectToHttps:
+    enabled: true
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    kubernetes.io/ingress.class: gce
+    kubernetes.io/ingress.global-static-ip-name: beenition-static-ip
+    networking.gke.io/managed-certificates: main-prod-managed-cert-c8267f1e
+    networking.gke.io/v1beta1.FrontendConfig: main-prod-frontend-config-c839c518
+  name: main-prod-server-ingress-c8730bea
+  namespace: main-prod
+spec:
+  defaultBackend:
+    service:
+      name: main-portal-service-c86d45a2
+      port:
+        number: 3000
+  rules:
+    - host: beenition.com
+      http:
+        paths:
+          - backend:
+              service:
+                name: main-portal-service-c86d45a2
+                port:
+                  number: 3000
+            path: /
+            pathType: Prefix
+    - host: api.beenition.com
+      http:
+        paths:
+          - backend:
+              service:
+                name: main-api-service-c8a46b70
+                port:
+                  number: 8000
+            path: /
+            pathType: Prefix
+    - host: metabase.beenition.com
+      http:
+        paths:
+          - backend:
+              service:
+                name: main-metabase-service-c8fc7541
+                port:
+                  number: 3000
+            path: /
+            pathType: Prefix
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: main-portal-deployment-c81d38af
+  namespace: main-prod
+spec:
+  minReadySeconds: 0
+  progressDeadlineSeconds: 600
+  replicas: 1
+  selector:
+    matchLabels:
+      cdk8s.io/metadata.addr: main-portal-deployment-c80a72a8
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        cdk8s.io/metadata.addr: main-portal-deployment-c80a72a8
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - image: europe-west1-docker.pkg.dev/beenition/beenition/portal@sha256:f7b1b0e99eb84bb7852425fccf0f48ed6507e948050e8c2f45aa0b73bf3362ae
+          imagePullPolicy: Always
+          name: portal
+          ports:
+            - containerPort: 3000
+          resources:
+            limits:
+              cpu: 100m
+              memory: 128Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            privileged: false
+            readOnlyRootFilesystem: false
+            runAsNonRoot: false
+          startupProbe:
+            failureThreshold: 3
+            tcpSocket:
+              port: 3000
+      dnsPolicy: ClusterFirst
+      hostNetwork: false
+      restartPolicy: Always
+      securityContext:
+        fsGroupChangePolicy: Always
+        runAsNonRoot: true
+      setHostnameAsFQDN: false
+      terminationGracePeriodSeconds: 30
+---
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    cloud.google.com/neg: '{"ingress": true}'
+  name: main-portal-service-c86d45a2
+  namespace: main-prod
+spec:
+  externalIPs: []
+  ports:
+    - port: 3000
+      targetPort: 3000
+  selector:
+    cdk8s.io/metadata.addr: main-portal-deployment-c80a72a8
+  type: ClusterIP
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: main-postgres-pvc-c8c37bf5
+  namespace: main-prod
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 100Gi
+  storageClassName: standard-rwo
+  volumeMode: Filesystem
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: main-postgis-deployment-c860d1eb
+  namespace: main-prod
+spec:
+  minReadySeconds: 0
+  progressDeadlineSeconds: 600
+  replicas: 1
+  selector:
+    matchLabels:
+      cdk8s.io/metadata.addr: main-postgis-deployment-c8104602
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        cdk8s.io/metadata.addr: main-postgis-deployment-c8104602
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - env:
+            - name: POSTGRES_DB
+              value: beenition
+            - name: POSTGRES_USER
+              value: beenition
+            - name: POSTGRES_PASSWORD
+              value: beenition
+          image: postgis/postgis:17-3.5
+          imagePullPolicy: Always
+          name: postgis
+          ports:
+            - containerPort: 5432
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            privileged: false
+            readOnlyRootFilesystem: false
+            runAsNonRoot: false
+          startupProbe:
+            failureThreshold: 3
+            tcpSocket:
+              port: 5432
+          volumeMounts:
+            - mountPath: /var/lib/postgresql/data
+              name: pvc-main-postgres-pvc-c8c37bf5
+              subPath: postgres
+      dnsPolicy: ClusterFirst
+      hostNetwork: false
+      restartPolicy: Always
+      securityContext:
+        fsGroupChangePolicy: Always
+        runAsNonRoot: true
+      setHostnameAsFQDN: false
+      terminationGracePeriodSeconds: 30
+      volumes:
+        - name: pvc-main-postgres-pvc-c8c37bf5
+          persistentVolumeClaim:
+            claimName: main-postgres-pvc-c8c37bf5
+            readOnly: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: main-postgis-service-c88064c9
+  namespace: main-prod
+spec:
+  externalIPs: []
+  ports:
+    - port: 5432
+      targetPort: 5432
+  selector:
+    cdk8s.io/metadata.addr: main-postgis-deployment-c8104602
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: main-vision-llm-deployment-c87c75e9
+  namespace: main-prod
+spec:
+  minReadySeconds: 0
+  progressDeadlineSeconds: 600
+  replicas: 1
+  selector:
+    matchLabels:
+      cdk8s.io/metadata.addr: main-vision-llm-deployment-c8c0288e
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        cdk8s.io/metadata.addr: main-vision-llm-deployment-c8c0288e
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - image: europe-west1-docker.pkg.dev/beenition/beenition/vision-llm@sha256:3b872269c5c13188143040e6384a51ba62ba56ba58d515bc41a639e30538d4a2
+          imagePullPolicy: Always
+          name: vision-llm
+          ports:
+            - containerPort: 11434
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            privileged: false
+            readOnlyRootFilesystem: false
+            runAsNonRoot: false
+          startupProbe:
+            failureThreshold: 3
+            tcpSocket:
+              port: 11434
+      dnsPolicy: ClusterFirst
+      hostNetwork: false
+      restartPolicy: Always
+      securityContext:
+        fsGroupChangePolicy: Always
+        runAsNonRoot: true
+      setHostnameAsFQDN: false
+      terminationGracePeriodSeconds: 30
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: main-vision-llm-service-c8a37379
+  namespace: main-prod
+spec:
+  externalIPs: []
+  ports:
+    - port: 11434
+      targetPort: 11434
+  selector:
+    cdk8s.io/metadata.addr: main-vision-llm-deployment-c8c0288e
+  type: ClusterIP
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: main-bootstrap-service-account-secret-c88b495a
+  namespace: main-prod
+immutable: false
+stringData:
+  google-cloud-key: '{"type": "service_account", "project_id": "beenition", "private_key_id": "f9407cbbb127c8646a34034a87ac980403fbac36", "private_key": "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCsCRf1uxJghyPH\nZVdz2auYr9RuwctB4VOQMXbKghBNKrwTRu1IFrBg0yOJ8FgSHlJj6jOExZJfFz4t\nuEan7kcCA0Kc1GWJRpTC5hORtDJHbu0dM3+scFuK9ARFpQ9OwV14t4euf0V/RIXh\nxnicBHbfc23zlS45cYVMYn1Z4dJbNikRl0O0Mti30uj+azoNVeiNlPUJjVN+7Kde\nua/mBHR/ROlSsrD7nx3+byqa6CFvlAU2KCkG8/iMaTTDlaQx8FscenbTUEoZe3Ew\n+pkq+tfxkiPL+ulOmNDg2jF853bZoSrA/czBtyLqJLFTWBNGD/RJ4FRoZ8JI8Zt2\n79O0XgklAgMBAAECggEASQTJEycWOztQz9qvPkBW6YVD1MjThUBmz+52vahr09z+\nG+6AWxcqQMaNMIh/UR1mmfr3Z/TV1h+O6CftcWyc3flVRiyOdjArhvfRuYeyyYgH\nA1xu5dmAuV8uCwNull5TVqALamChtk12x+gOHCZ28AvV0MvyZTZOPigVjVdgig6m\nKSTZ6WwC1Jjox+IQ2CO/zuwq6zTGtOTSPMuCKprd36t3TJhw14UsbS5Ui1LokOfZ\nN3JVp6aor3YLYz0RAgE4UlYBMUTnzN66AZqlsF9XN7KXXsbxZR0CaU3Rdt4JF1oj\nkUfo75UGLpyns+OZBBR2r1GhzswlAwVsKtkUcFbDBwKBgQDZTZkF+eZHrQzEz+YS\n9reAeqHfBPuUNToj2Qvp0mOud0yr3KpVBNLeJLFaqfsFPc3VRkr0qM+ffs3fYE5L\n/XKgf/XPFJm47Eyisd7OSHWA8dWJu5Fl8BnX2hCvos7Wid89YhU8K+WDQkJExQfG\n6zk+qN/n9JxCJ35CopeWGoiy2wKBgQDKq9bcOOOwhBQqvH1Z1S7xXFmDn8nIEhwj\nKMjKPXTEz7ZRbBPEY2BwehJ3Ly+kEANcDxEkR94PZimDxOkz+w+t1RBmibmZUZqo\n46pkmJUSY5Q+yvnYS6O64RRi6L9lspVqtZ713uyya3jEzNP6ZPUxSz5cHNy52yTA\nC46M7arz/wKBgQCitafPAb+cC8dz1ve/W10rpqduBp0Z7IEMNojlG9Pn3wxZ43Dn\nGCWMkIz8BisfUZe+ClQ1vfE4zAn7KHF4FN6vryCvXg18mfMIH4dljnvtgScTao8E\ndTPknDPCT3XwzmuJ2tdrprLEBej49U9NcvP6JxkA5ffa0ReJbZVzn4qb4QKBgBDA\nfWT8is1nTWdu5wmK1nN6x6daiMoxvQOm9lnJFKLD7HT0cvnToQALBwW078Im1LBC\nSo9uJUuujRXoK8JxKQ2cQ9vF3IJwvVDiaI4iEohPlMxP6LDZJ7JlslKunEtipHkK\nhBYclAH3YicaKxdSSvYFGyVv+Uqfc30wN1sstemvAoGAEX0V61bfR1IxhA3wciFK\nhuVg07rHWv3Y/YJwO41VMFYruugeWjN35dZ4YjoS1nXsKutlKe2t2m5/ru+aEkyw\nqrm1CEcw3pRaFGZ+RTO+ZXBbeFOrd7sY255LPfXz9MsVdsXIJvwop23sa+3T20Ne\nf9Qp5yyKffgSyhnTPnZhmwo=\n-----END PRIVATE KEY-----\n", "client_email": "bootstrap@beenition.iam.gserviceaccount.com", "client_id": "100066252602770536523", "auth_uri": "https://accounts.google.com/o/oauth2/auth", "token_uri": "https://oauth2.googleapis.com/token", "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs", "client_x509_cert_url": "https://www.googleapis.com/robot/v1/metadata/x509/bootstrap%40beenition.iam.gserviceaccount.com", "universe_domain": "googleapis.com"}'
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: main-api-deployment-c818edf4
+  namespace: main-prod
+spec:
+  minReadySeconds: 0
+  progressDeadlineSeconds: 600
+  replicas: 1
+  selector:
+    matchLabels:
+      cdk8s.io/metadata.addr: main-api-deployment-c80e101b
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        cdk8s.io/metadata.addr: main-api-deployment-c80e101b
+    spec:
+      automountServiceAccountToken: true
+      containers:
+        - command:
+            - bash
+            - -c
+            - poetry run newrelic-admin run-program  uvicorn --host 0.0.0.0 --port 8000 src.service.client.main:app
+          env:
+            - name: MODE
+              value: prod
+            - name: DB_CONFIG__HOST
+              value: main-postgis-service-c88064c9
+            - name: DB_CONFIG__USER
+              value: beenition
+            - name: DB_CONFIG__PASSWORD
+              value: beenition
+            - name: DB_CONFIG__DATABASE
+              value: beenition
+            - name: NEW_RELIC_APP_NAME
+              value: client-service-prod
+            - name: NEW_RELIC_CONFIG_FILE
+              value: newrelic.ini
+            - name: LLAVA_CONFIG__HOST
+              value: main-vision-llm-service-c8a37379
+            - name: LLAVA_CONFIG__PORT
+              value: "11434"
+            - name: GOOGLE_APPLICATION_CREDENTIALS
+              value: /app/gcloud/application_default_credentials.json
+          image: europe-west1-docker.pkg.dev/beenition/beenition/main@sha256:b445e884aad6222e3f3de9114a0f2061cb0ad59055776f7e27c5556e87f4a7c5
+          imagePullPolicy: Always
+          livenessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health/v1/liveness
+              port: 8000
+              scheme: HTTP
+            initialDelaySeconds: 60
+          name: api
+          ports:
+            - containerPort: 8000
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health/v1/readiness
+              port: 8000
+              scheme: HTTP
+            initialDelaySeconds: 60
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            privileged: false
+            readOnlyRootFilesystem: false
+            runAsNonRoot: false
+          startupProbe:
+            failureThreshold: 3
+            tcpSocket:
+              port: 8000
+          volumeMounts:
+            - mountPath: /app/gcloud/
+              name: secret-main-bootstrap-service-account-secret-c88b495a
+      dnsPolicy: ClusterFirst
+      hostNetwork: false
+      initContainers:
+        - command:
+            - bash
+            - -c
+            - poetry run alembic upgrade head
+          env:
+            - name: MODE
+              value: prod
+            - name: DB_CONFIG__HOST
+              value: main-postgis-service-c88064c9
+            - name: DB_CONFIG__USER
+              value: beenition
+            - name: DB_CONFIG__PASSWORD
+              value: beenition
+            - name: DB_CONFIG__DATABASE
+              value: beenition
+          image: europe-west1-docker.pkg.dev/beenition/beenition/main@sha256:b445e884aad6222e3f3de9114a0f2061cb0ad59055776f7e27c5556e87f4a7c5
+          imagePullPolicy: Always
+          name: alembic
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            privileged: false
+            readOnlyRootFilesystem: false
+            runAsNonRoot: false
+      restartPolicy: Always
+      securityContext:
+        fsGroupChangePolicy: Always
+        runAsNonRoot: true
+      serviceAccountName: bootstrap-service-account
+      setHostnameAsFQDN: false
+      terminationGracePeriodSeconds: 30
+      volumes:
+        - name: secret-main-bootstrap-service-account-secret-c88b495a
+          secret:
+            items:
+              - key: google-cloud-key
+                path: application_default_credentials.json
+            secretName: main-bootstrap-service-account-secret-c88b495a
+---
+apiVersion: cloud.google.com/v1
+kind: BackendConfig
+metadata:
+  name: main-api-backend-c89e62b2
+  namespace: main-prod
+spec:
+  timeoutSec: 120
+---
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    cloud.google.com/backend-config: '{"default": "main-api-backend-c89e62b2"}'
+  name: main-api-service-c8a46b70
+  namespace: main-prod
+spec:
+  externalIPs: []
+  ports:
+    - port: 8000
+      targetPort: 8000
+  selector:
+    cdk8s.io/metadata.addr: main-api-deployment-c80e101b
+  type: ClusterIP
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: bootstrap-service-account
+  namespace: main-prod
+automountServiceAccountToken: true
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: main-bootstrap-deployment-c8d2b39a
+  namespace: main-prod
+spec:
+  concurrencyPolicy: Forbid
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            cdk8s.io/metadata.addr: main-bootstrap-deployment-c8a45c3c
+        spec:
+          automountServiceAccountToken: true
+          containers:
+            - command:
+                - bash
+                - -c
+                - poetry run python -m src.service.bootstrap.main
+              env:
+                - name: MODE
+                  value: prod
+                - name: DB_CONFIG__HOST
+                  value: main-postgis-service-c88064c9
+                - name: DB_CONFIG__USER
+                  value: beenition
+                - name: DB_CONFIG__PASSWORD
+                  value: beenition
+                - name: DB_CONFIG__DATABASE
+                  value: beenition
+                - name: NEW_RELIC_APP_NAME
+                  value: client-service-prod
+                - name: NEW_RELIC_CONFIG_FILE
+                  value: newrelic.ini
+              image: europe-west1-docker.pkg.dev/beenition/beenition/main@sha256:b445e884aad6222e3f3de9114a0f2061cb0ad59055776f7e27c5556e87f4a7c5
+              imagePullPolicy: Always
+              name: bootstrap
+              resources:
+                limits:
+                  cpu: 2000m
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                privileged: false
+                readOnlyRootFilesystem: false
+                runAsNonRoot: false
+          dnsPolicy: ClusterFirst
+          hostNetwork: false
+          initContainers:
+            - command:
+                - bash
+                - -c
+                - poetry run alembic upgrade head
+              env:
+                - name: MODE
+                  value: prod
+                - name: DB_CONFIG__HOST
+                  value: main-postgis-service-c88064c9
+                - name: DB_CONFIG__USER
+                  value: beenition
+                - name: DB_CONFIG__PASSWORD
+                  value: beenition
+                - name: DB_CONFIG__DATABASE
+                  value: beenition
+              image: europe-west1-docker.pkg.dev/beenition/beenition/main@sha256:b445e884aad6222e3f3de9114a0f2061cb0ad59055776f7e27c5556e87f4a7c5
+              imagePullPolicy: Always
+              name: alembic
+              resources:
+                limits:
+                  memory: 128Mi
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                privileged: false
+                readOnlyRootFilesystem: false
+                runAsNonRoot: false
+          restartPolicy: Never
+          securityContext:
+            fsGroupChangePolicy: Always
+            runAsNonRoot: true
+          serviceAccountName: bootstrap-service-account
+          setHostnameAsFQDN: false
+          terminationGracePeriodSeconds: 30
+  schedule: 0 0 * * *
+  startingDeadlineSeconds: 10
+  successfulJobsHistoryLimit: 3
+  suspend: false
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: main-metabase-postgres-pvc-c86f5b12
+  namespace: main-prod
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+  storageClassName: standard-rwo
+  volumeMode: Filesystem
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: main-metabase-postgres-c89ce807
+  namespace: main-prod
+spec:
+  minReadySeconds: 0
+  progressDeadlineSeconds: 600
+  replicas: 1
+  selector:
+    matchLabels:
+      cdk8s.io/metadata.addr: main-metabase-postgres-c8b5df4f
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        cdk8s.io/metadata.addr: main-metabase-postgres-c8b5df4f
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - env:
+            - name: POSTGRES_DB
+              value: metabase
+            - name: POSTGRES_USER
+              value: metabase
+            - name: POSTGRES_PASSWORD
+              value: metabase
+          image: postgres:latest
+          imagePullPolicy: Always
+          name: postgres
+          ports:
+            - containerPort: 5432
+          resources:
+            limits:
+              cpu: 300m
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            privileged: false
+            readOnlyRootFilesystem: false
+            runAsNonRoot: false
+          startupProbe:
+            failureThreshold: 3
+            tcpSocket:
+              port: 5432
+          volumeMounts:
+            - mountPath: /var/lib/postgresql/data
+              name: pvc-main-metabase-postgres-pvc-c86f5b12
+              subPath: postgres
+      dnsPolicy: ClusterFirst
+      hostNetwork: false
+      restartPolicy: Always
+      securityContext:
+        fsGroupChangePolicy: Always
+        runAsNonRoot: true
+      setHostnameAsFQDN: false
+      terminationGracePeriodSeconds: 30
+      volumes:
+        - name: pvc-main-metabase-postgres-pvc-c86f5b12
+          persistentVolumeClaim:
+            claimName: main-metabase-postgres-pvc-c86f5b12
+            readOnly: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: main-metabase-postgres-service-c8e83349
+  namespace: main-prod
+spec:
+  externalIPs: []
+  ports:
+    - port: 5432
+      targetPort: 5432
+  selector:
+    cdk8s.io/metadata.addr: main-metabase-postgres-c8b5df4f
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: main-metabase-deployment-c8a16170
+  namespace: main-prod
+spec:
+  minReadySeconds: 0
+  progressDeadlineSeconds: 600
+  replicas: 1
+  selector:
+    matchLabels:
+      cdk8s.io/metadata.addr: main-metabase-deployment-c8939009
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        cdk8s.io/metadata.addr: main-metabase-deployment-c8939009
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - env:
+            - name: MB_DB_TYPE
+              value: postgres
+            - name: MB_DB_DBNAME
+              value: metabase
+            - name: MB_DB_PORT
+              value: "5432"
+            - name: MB_DB_USER
+              value: metabase
+            - name: MB_DB_PASS
+              value: metabase
+            - name: MB_DB_HOST
+              value: main-metabase-postgres-service-c8e83349
+          image: metabase/metabase:v0.51.5
+          imagePullPolicy: Always
+          livenessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /api/health
+              port: 3000
+              scheme: HTTP
+            initialDelaySeconds: 600
+          name: metabase
+          ports:
+            - containerPort: 3000
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /api/health
+              port: 3000
+              scheme: HTTP
+            initialDelaySeconds: 600
+          resources:
+            limits:
+              cpu: 300m
+            requests:
+              cpu: 100m
+          securityContext:
+            allowPrivilegeEscalation: false
+            privileged: false
+            readOnlyRootFilesystem: false
+            runAsNonRoot: false
+          startupProbe:
+            failureThreshold: 3
+            tcpSocket:
+              port: 3000
+      dnsPolicy: ClusterFirst
+      hostNetwork: false
+      restartPolicy: Always
+      securityContext:
+        fsGroupChangePolicy: Always
+        runAsNonRoot: true
+      setHostnameAsFQDN: false
+      terminationGracePeriodSeconds: 30
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: main-metabase-service-c8fc7541
+  namespace: main-prod
+spec:
+  externalIPs: []
+  ports:
+    - port: 3000
+      targetPort: 3000
+  selector:
+    cdk8s.io/metadata.addr: main-metabase-deployment-c8939009
+  type: ClusterIP

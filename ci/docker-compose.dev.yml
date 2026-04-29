@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgis/postgis:17-3.5
+    environment:
+      POSTGRES_USER: beenition_test
+      POSTGRES_PASSWORD: beenition
+      POSTGRES_DB: beenition_test
+    ports:
+      - "5432:5432"
+
+  llava:
+    build:
+      context: ../src/service/llm
+      dockerfile: ../src/service/llm/vision/Dockerfile
+    ports:
+      - "11434:11434"

@@ -1,0 +1,23 @@
+repos:
+  - repo: local
+    hooks:
+    - id: style-check
+      language: system
+      name: style-check
+      entry: make style-check
+    - id: type-check
+      language: system
+      name: type-check
+      entry: make type-check
+    - id: portal-format-check
+      language: system
+      name: portal-format-check
+      entry: make portal-format-check
+#    - id: build-manifests
+#      name: build-manifests
+#      language: system
+#      entry: make build-manifests
+#    - id: portal-lint
+#      name: portal-lint
+#      language: system
+#      entry: make portal-lint
